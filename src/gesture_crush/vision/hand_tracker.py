@@ -44,41 +44,40 @@ class HandFrame:
 def draw_hand_overlay(
     rgb_frame: np.ndarray,
     landmarks: np.ndarray | None,
-    is_pinched: bool = False,
+    is_locked: bool = False,
     anchor_norm: tuple[float, float] | None = None,
     cursor_norm: tuple[float, float] | None = None,
 ) -> np.ndarray:
-    """Draw the 21-point hand skeleton, pinch indicator, and swipe vector on an RGB frame."""
+    """Draw the 21-point hand skeleton, palm cursor, fist-lock ring, and swipe vector."""
     out = rgb_frame.copy()
     h, w = out.shape[:2]
 
     if landmarks is not None and landmarks.shape[0] >= 21:
         pts = [(int(lm[0] * w), int(lm[1] * h)) for lm in landmarks[:21]]
-        bone_color = (80, 235, 170) if not is_pinched else (255, 210, 70)
+        bone_color = (255, 210, 66) if is_locked else (80, 235, 170)
 
         for a, b in HAND_CONNECTIONS:
             cv2.line(out, pts[a], pts[b], bone_color, 2, cv2.LINE_AA)
 
         for idx, pt in enumerate(pts):
-            radius = 5 if idx in (4, 8) else 3
-            color = (255, 95, 130) if idx in (4, 8) else (240, 245, 255)
+            radius = 5 if idx in (8, 12, 16, 20) else 3
+            color = (255, 195, 70) if is_locked else (240, 245, 255)
             cv2.circle(out, pt, radius, color, -1, cv2.LINE_AA)
 
-        # Highlight thumb-index pinch bridge
-        cv2.line(
-            out,
-            pts[4],
-            pts[8],
-            (255, 220, 60) if is_pinched else (140, 160, 210),
-            2 if is_pinched else 1,
-            cv2.LINE_AA,
-        )
+    # Palm cursor ring (cyan when open/shifting, gold double-ring when fist-locked)
+    if cursor_norm is not None:
+        cx, cy = int(cursor_norm[0] * w), int(cursor_norm[1] * h)
+        if is_locked:
+            cv2.circle(out, (cx, cy), 11, (255, 210, 66), 3, cv2.LINE_AA)
+            cv2.circle(out, (cx, cy), 4, (255, 255, 255), -1, cv2.LINE_AA)
+        else:
+            cv2.circle(out, (cx, cy), 8, (64, 214, 255), 2, cv2.LINE_AA)
 
-    # Draw swipe vector from anchor to current cursor when pinched
+    # Swipe vector from locked fist anchor to current fist position
     if anchor_norm is not None and cursor_norm is not None:
         ax, ay = int(anchor_norm[0] * w), int(anchor_norm[1] * h)
         cx, cy = int(cursor_norm[0] * w), int(cursor_norm[1] * h)
-        cv2.circle(out, (ax, ay), 7, (255, 206, 68), 2, cv2.LINE_AA)
+        cv2.circle(out, (ax, ay), 9, (255, 210, 66), 2, cv2.LINE_AA)
         cv2.arrowedLine(out, (ax, ay), (cx, cy), (255, 120, 80), 3, cv2.LINE_AA, tipLength=0.25)
 
     return out

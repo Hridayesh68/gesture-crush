@@ -18,7 +18,7 @@ from gesture_crush.vision import HandTracker, draw_hand_overlay
 
 KEY_TO_CLASS = {
     ord("0"): "neutral",
-    ord("1"): "fist_bomb",
+    ord("1"): "three_bomb",
     ord("2"): "peace_shuffle",
     ord("3"): "rock_clear",
 }
@@ -36,7 +36,7 @@ def main() -> None:
 
     counts = {cls: 0 for cls in POWERUP_CLASSES}
     print("Press keys 0-3 while holding a hand sign to record a sample:")
-    print("  0: neutral | 1: fist_bomb | 2: peace_shuffle | 3: rock_clear | q: quit")
+    print("  0: neutral | 1: three_bomb | 2: peace_shuffle | 3: rock_clear | q: quit")
 
     try:
         with out_csv.open("a", newline="", encoding="utf-8") as fh:

@@ -124,10 +124,10 @@ class GameRenderer:
                 title="GESTURE CRUSH",
                 subtitle="10-Level Touchless Bubble Match-3 Campaign",
                 lines=[
-                    "1. Point your index finger at any bubble to aim.",
-                    "2. Pinch Thumb + Index to grab it, then flick UP / DOWN / LEFT / RIGHT!",
-                    "3. Hold Fist (3x3 Bomb), Peace (Shuffle), or Rock (Color Wipe) for Power-Ups.",
-                    "4. Burst the target bubbles on each level — difficulty climbs from Level 1 to 10!",
+                    "1. Open Hand: move around — cursor shifts freely across bubbles without locking.",
+                    "2. Close Fingers Into a FIST: locks onto that bubble position!",
+                    "3. Hold FIST & Swipe UP / DOWN / LEFT / RIGHT: bursts matching adjacent bubbles!",
+                    "4. Open hand to unlock  |  Hold 3 Fingers (Bomb), Peace (Shuffle), Rock (Wipe).",
                 ],
                 cta="Press SPACE or Click to Start Level 1",
                 accent=ACCENT_CYAN,
@@ -165,7 +165,7 @@ class GameRenderer:
                 subtitle=f"Level {lvl.level} ({lvl.name})  •  Score: {state.score:,}",
                 lines=[
                     f"Bubbles Burst: {state.bubbles_burst} / {lvl.target_bubbles}   |   Best: {state.high_score:,}",
-                    "Tip: Use Fist Bomb (1), Peace Shuffle (2), or Rock Clear (3) on tough frosted grids!",
+                    "Tip: Use 3-Finger Bomb (1), Peace Shuffle (2), or Rock Clear (3) on tough frosted grids!",
                 ],
                 cta="Press R or Click to Retry Campaign",
                 accent=ACCENT_RED,
@@ -250,7 +250,7 @@ class GameRenderer:
                 cs - 4,
                 cs - 4,
             )
-            border_col = ACCENT_GOLD if state.gesture_event.is_pinched else ACCENT_CYAN
+            border_col = ACCENT_GOLD if state.gesture_event.is_locked else ACCENT_CYAN
             pygame.draw.rect(surface, border_col, rect, width=3, border_radius=12)
 
         active_cell = state.grabbed_cell or state.selected_cell
@@ -263,6 +263,11 @@ class GameRenderer:
                 cs - 6,
             )
             pygame.draw.rect(surface, ACCENT_GOLD, rect, width=4, border_radius=12)
+            if state.grabbed_cell is not None:
+                tag = self.font_small.render("LOCK", True, (15, 20, 32))
+                tag_bg = pygame.Rect(rect.centerx - 22, rect.y - 10, 44, 16)
+                pygame.draw.rect(surface, ACCENT_GOLD, tag_bg, border_radius=5)
+                surface.blit(tag, (tag_bg.x + 5, tag_bg.y))
 
         animated_cells: set[tuple[int, int]] = set()
         if anims.swap is not None:
@@ -457,7 +462,7 @@ class GameRenderer:
             annotated = draw_hand_overlay(
                 state.hand_frame.rgb_frame,
                 state.hand_frame.landmarks,
-                is_pinched=state.gesture_event.is_pinched,
+                is_locked=state.gesture_event.is_locked,
                 anchor_norm=state.gesture_event.anchor_norm,
                 cursor_norm=state.gesture_event.cursor_norm,
             )
@@ -470,8 +475,14 @@ class GameRenderer:
             pill_col = {
                 GestureState.IDLE: TEXT_MUTED,
                 GestureState.HOVERING: ACCENT_CYAN,
-                GestureState.PINCHED: ACCENT_GOLD,
+                GestureState.LOCKED: ACCENT_GOLD,
                 GestureState.COOLDOWN: ACCENT_GREEN,
+            }[st]
+            mode_label = {
+                GestureState.IDLE: "NO HAND",
+                GestureState.HOVERING: "OPEN (SHIFTING)",
+                GestureState.LOCKED: "FIST LOCKED",
+                GestureState.COOLDOWN: "SWIPED (OPEN HAND)",
             }[st]
             hint_dir = (
                 f" → {state.gesture_event.preview_direction.value}"
@@ -479,7 +490,7 @@ class GameRenderer:
                 else ""
             )
             pill = self.font_small.render(
-                f"FSM: {st.value}{hint_dir}  |  Pinch: {state.gesture_event.pinch_distance:.3f}",
+                f"{mode_label}{hint_dir}  |  Ext: {state.gesture_event.finger_extension:.2f}",
                 True,
                 pill_col,
             )
@@ -554,7 +565,7 @@ class GameRenderer:
         pu_title = self.font_h2.render("ML POWER-UPS (Hold Sign or Keys 1-3)", True, TEXT_PRIMARY)
         surface.blit(pu_title, (pu_rect.x + 16, pu_rect.y + 12))
 
-        keys_order = [("fist_bomb", "1"), ("peace_shuffle", "2"), ("rock_clear", "3")]
+        keys_order = [("three_bomb", "1"), ("peace_shuffle", "2"), ("rock_clear", "3")]
         row_y = pu_rect.y + 44
         for label, hotkey in keys_order:
             name, desc, col = POWERUP_DISPLAY[label]

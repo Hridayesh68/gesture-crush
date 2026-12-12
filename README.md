@@ -49,9 +49,11 @@ Burst the target number of bubbles on each level to automatically advance throug
 ### Mid-Air Hand Gestures (Webcam Mode)
 | Gesture | Action |
 | :--- | :--- |
-| **Point (Index Finger)** | Aim the cyan highlight box at any bubble on the 8×8 board |
-| **Pinch (Thumb + Index) + Swipe Up / Down / Left / Right** | Grab the bubble (box turns gold + yellow swipe arrow appears) and flick in the desired direction to swap and burst matching bubbles |
-| **Hold Fist** ✊ | **Fist Bomb** — Blasts a 3×3 area around the hovered bubble (pierces frost!) |
+| **Open Hand** 🖐️ | Move freely — cyan cursor shifts across different bubbles without locking |
+| **Close Fingers Into a Fist** ✊ | **Select & Lock** onto that exact bubble position (turns gold with `LOCK` tag) |
+| **Hold Fist & Swipe Up / Down / Left / Right** | Swap the locked bubble in that direction — **bursts only if matching adjacent same-color bubbles align** (otherwise bounces back) |
+| **Open Hand Again** 🖐️ | Unlocks immediately and resumes shifting across bubbles |
+| **Hold 3 Fingers Up** (Index + Middle + Ring) | **3-Finger Bomb** — Blasts a 3×3 area around the hovered bubble (pierces frost!) |
 | **Hold Peace Sign** ✌️ | **Peace Shuffle** — Remixes the board without spending a move |
 | **Hold Rock Sign** 🤘 | **Rock Clear** — Wipes all bubbles of the hovered (or most common) color |
 

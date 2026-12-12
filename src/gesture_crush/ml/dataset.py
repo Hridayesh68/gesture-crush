@@ -114,24 +114,32 @@ def sample_pose_for_class(label: str, rng: np.random.Generator) -> np.ndarray:
     if label == "neutral":
         variant = rng.integers(0, 4)
         if variant == 0:
-            # Open palm
+            # Open palm (hovering)
             base = _build_hand_pose(0.9, 1.0, 1.0, 1.0, 1.0, spread=rng.uniform(0.02, 0.14))
         elif variant == 1:
-            # Single index pointing (hovering cursor)
-            base = _build_hand_pose(0.3, 1.0, 0.1, 0.1, 0.1)
+            # Closed fist (Fist-Lock bubble grab & swipe — never a power-up)
+            base = _build_hand_pose(
+                rng.uniform(0.0, 0.25),
+                rng.uniform(0.0, 0.20),
+                rng.uniform(0.0, 0.20),
+                rng.uniform(0.0, 0.20),
+                rng.uniform(0.0, 0.20),
+            )
         elif variant == 2:
-            # Thumb-index pinch (swiping)
-            base = _build_hand_pose(0.6, 0.6, 0.8, 0.8, 0.8, pinch=True)
+            # Single index pointing
+            base = _build_hand_pose(0.3, 1.0, 0.1, 0.1, 0.1)
         else:
-            # Three fingers up
-            base = _build_hand_pose(0.2, 1.0, 1.0, 1.0, 0.1)
-    elif label == "fist_bomb":
+            # Relaxed pinch / half-open transition
+            base = _build_hand_pose(0.6, 0.6, 0.8, 0.8, 0.8, pinch=True)
+    elif label == "three_bomb":
+        # Three fingers up (index + middle + ring), thumb & pinky curled
         base = _build_hand_pose(
-            rng.uniform(0.0, 0.25),
-            rng.uniform(0.0, 0.18),
-            rng.uniform(0.0, 0.18),
-            rng.uniform(0.0, 0.18),
-            rng.uniform(0.0, 0.18),
+            rng.uniform(0.0, 0.28),
+            rng.uniform(0.85, 1.0),
+            rng.uniform(0.85, 1.0),
+            rng.uniform(0.85, 1.0),
+            rng.uniform(0.0, 0.20),
+            spread=rng.uniform(0.06, 0.18),
         )
     elif label == "peace_shuffle":
         base = _build_hand_pose(

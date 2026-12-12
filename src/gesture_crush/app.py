@@ -50,8 +50,8 @@ class GestureCrushApp:
         )
         self.anims = AnimationManager()
         self.fsm = GestureStateMachine(
-            pinch_engage_threshold=self.cfg.pinch_engage_threshold,
-            pinch_release_threshold=self.cfg.pinch_release_threshold,
+            fist_engage_ratio=self.cfg.fist_engage_ratio,
+            fist_release_ratio=self.cfg.fist_release_ratio,
             swipe_distance_threshold=self.cfg.swipe_distance_threshold,
             swipe_min_velocity=self.cfg.swipe_min_velocity,
             cursor_ema_alpha=self.cfg.cursor_ema_alpha,
@@ -187,6 +187,9 @@ class GestureCrushApp:
             duration=self.cfg.swap_duration * 1.25,
             revert=True,
         )
+        if self.renderer is not None:
+            cx, cy = self.renderer.cell_center(pos_a[0], pos_a[1])
+            self.anims.spawn_text("NO MATCH", cx, cy - 16, (255, 130, 145))
         self.phase = "SWAPPING"
         self._pending_swap_anchors.clear()
         self._pending_color_bomb_cells.clear()
@@ -208,7 +211,7 @@ class GestureCrushApp:
             self.hint_cells = None
             return True
 
-        if label == "fist_bomb":
+        if label == "three_bomb":
             target = self.hovered_cell or (self.board.rows // 2, self.board.cols // 2)
             res = self.board.trigger_fist_bomb(target[0], target[1])
             cx, cy = self.renderer.cell_center(target[0], target[1])
@@ -404,15 +407,20 @@ class GestureCrushApp:
                     else HandFrame(rgb_frame=None, landmarks=None)
                 )
                 gesture_event = self.fsm.update(hand_frame.landmarks, timestamp=now)
-                powerup_pred = self.powerup_detector.update(hand_frame.landmarks, now=now)
+                # Pause ML power-up detection while fist-locked so holding a fist never fires a power-up
+                powerup_landmarks = None if gesture_event.is_locked else hand_frame.landmarks
+                powerup_pred = self.powerup_detector.update(powerup_landmarks, now=now)
 
                 if self.mode == "PLAYING" and self.tracker.available:
-                    if gesture_event.cursor_norm is not None:
-                        self.hovered_cell = self.renderer.norm_to_cell(gesture_event.cursor_norm)
-                    if gesture_event.is_pinched and gesture_event.anchor_norm is not None:
+                    if gesture_event.is_locked and gesture_event.anchor_norm is not None:
+                        # Fist closed: stay locked on the anchored bubble position
                         self.grabbed_cell = self.renderer.norm_to_cell(gesture_event.anchor_norm)
+                        self.hovered_cell = self.grabbed_cell
                     else:
+                        # Hand open (not holding fist): never lock, keep shifting across bubbles
                         self.grabbed_cell = None
+                        if gesture_event.cursor_norm is not None:
+                            self.hovered_cell = self.renderer.norm_to_cell(gesture_event.cursor_norm)
 
                     if gesture_event.swipe is not None and gesture_event.swipe_origin_norm is not None:
                         origin = self.renderer.norm_to_cell(gesture_event.swipe_origin_norm)
@@ -471,8 +479,8 @@ class GestureCrushApp:
             self.reset_game()
         elif key == pygame.K_h and self.mode == "PLAYING":
             self.hint_cells = self.board.find_hint()
-        elif key == pygame.K_1 and self.powerup_detector.trigger_manual("fist_bomb", now):
-            self.activate_powerup("fist_bomb")
+        elif key == pygame.K_1 and self.powerup_detector.trigger_manual("three_bomb", now):
+            self.activate_powerup("three_bomb")
         elif key == pygame.K_2 and self.powerup_detector.trigger_manual("peace_shuffle", now):
             self.activate_powerup("peace_shuffle")
         elif key == pygame.K_3 and self.powerup_detector.trigger_manual("rock_clear", now):

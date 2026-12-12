@@ -50,18 +50,18 @@ def test_saved_classifier_accuracy_and_detector_hold() -> None:
         hold_frames=4,
         cooldown_seconds=5.0,
     )
-    fist_pose = sample_pose_for_class("fist_bomb", rng)
+    three_pose = sample_pose_for_class("three_bomb", rng)
 
     # First 3 frames charge up; 4th frame triggers
     for i in range(3):
-        out = detector.update(fist_pose, now=float(i) * 0.03)
+        out = detector.update(three_pose, now=float(i) * 0.03)
         assert out.triggered is None
         assert out.hold_progress > 0.0
 
-    fired = detector.update(fist_pose, now=0.12)
-    assert fired.triggered == "fist_bomb"
+    fired = detector.update(three_pose, now=0.12)
+    assert fired.triggered == "three_bomb"
 
     # Immediately holding again during cooldown must NOT fire
-    blocked = detector.update(fist_pose, now=1.0)
+    blocked = detector.update(three_pose, now=1.0)
     assert blocked.triggered is None
-    assert detector.remaining_cooldown("fist_bomb", now=1.0) > 0.0
+    assert detector.remaining_cooldown("three_bomb", now=1.0) > 0.0

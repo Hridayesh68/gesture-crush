@@ -81,9 +81,9 @@ class GameConfig:
     camera_height: int = 480
     camera_fps: int = 30
 
-    # Gesture State Machine (normalized coordinates in [0, 1])
-    pinch_engage_threshold: float = 0.068
-    pinch_release_threshold: float = 0.105
+    # Gesture State Machine (Fist-Lock & Swipe in normalized coordinates [0, 1])
+    fist_engage_ratio: float = 1.28
+    fist_release_ratio: float = 1.48
     swipe_distance_threshold: float = 0.065
     swipe_min_velocity: float = 0.12
     cursor_ema_alpha: float = 0.46
@@ -114,16 +114,16 @@ GEM_NAMES: tuple[str, ...] = (
     "Tangerine",
 )
 
-# Power-up static sign labels
+# Power-up static sign labels (Fist & Open Palm are neutral — reserved for Fist-Lock & Hover)
 POWERUP_CLASSES: tuple[str, ...] = (
     "neutral",
-    "fist_bomb",      # 3x3 Area Bomb around hovered/center tile
-    "peace_shuffle",  # Free board shuffle without losing a move
-    "rock_clear",     # Color Clear: removes all bubbles of hovered/most common color
+    "three_bomb",     # 3 Fingers Up: 3x3 Area Bomb around hovered/center bubble
+    "peace_shuffle",  # Peace Sign (2 fingers): Free board shuffle without losing a move
+    "rock_clear",     # Rock Sign (index+pinky): Color Clear of hovered/most common color
 )
 
 POWERUP_DISPLAY: dict[str, tuple[str, str, tuple[int, int, int]]] = {
-    "fist_bomb": ("Fist Bomb", "3x3 Blast", (255, 92, 92)),
+    "three_bomb": ("3-Finger Bomb", "3x3 Blast", (255, 92, 92)),
     "peace_shuffle": ("Peace Shuffle", "Remix Board", (74, 232, 132)),
     "rock_clear": ("Rock Clear", "Color Wipe", (184, 110, 255)),
 }

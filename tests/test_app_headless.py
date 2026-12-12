@@ -33,7 +33,7 @@ def test_headless_app_loop_and_level_clear_flow(monkeypatch) -> None:
 
     # Verify power-ups burst bubbles & advance bubble quota
     assert app.activate_powerup("peace_shuffle") is True
-    assert app.activate_powerup("fist_bomb") is True
+    assert app.activate_powerup("three_bomb") is True
     assert app.bubbles_burst > 0
     assert app.score > 0
 
