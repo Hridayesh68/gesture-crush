@@ -1,4 +1,4 @@
-"""Main GestureCrush application tying together Match-3, CV, ML, and Pygame."""
+"""Main GestureCrush application tying together the 10-level bubble campaign, CV, ML, and Pygame."""
 
 from __future__ import annotations
 
@@ -8,16 +8,24 @@ import time
 
 import pygame
 
-from .config import DEFAULT_MODEL_PATH, GEM_COLORS, POWERUP_DISPLAY, GameConfig
+from .config import (
+    DEFAULT_MODEL_PATH,
+    GEM_COLORS,
+    MAX_LEVEL,
+    POWERUP_DISPLAY,
+    GameConfig,
+    LevelSpec,
+    get_level_spec,
+)
 from .game import AnimationManager, ClearAnim, FallAnim, Match3Board, SwapAnim
-from .ml import PowerUpClassifier, PowerUpDetector, PowerUpPrediction
+from .ml import PowerUpClassifier, PowerUpDetector
 from .ml.train import train_and_save
 from .ui import GameRenderer, RenderState
-from .vision import GestureEvent, GestureState, GestureStateMachine, HandFrame, HandTracker
+from .vision import GestureStateMachine, HandFrame, HandTracker
 
 
 class GestureCrushApp:
-    """Real-time CV Match-3 game controller and Pygame loop."""
+    """Real-time CV Bubble Match-3 game controller with 10-level progressive campaign."""
 
     def __init__(
         self,
@@ -31,10 +39,12 @@ class GestureCrushApp:
         self.use_camera = use_camera
         self.model_path = model_path
 
+        self.level: int = 1
+        self.level_spec: LevelSpec = get_level_spec(1)
         self.board = Match3Board(
             rows=self.cfg.grid_rows,
             cols=self.cfg.grid_cols,
-            num_types=self.cfg.num_gem_types,
+            num_types=self.level_spec.num_colors,
             base_points=self.cfg.base_match_points,
             seed=seed,
         )
@@ -54,27 +64,28 @@ class GestureCrushApp:
             target_fps=self.cfg.camera_fps,
         )
 
-        # Load (or auto-train if missing) the ML power-up classifier
         classifier = self._load_or_train_classifier(model_path)
         self.powerup_detector = PowerUpDetector(
             classifier=classifier,
             confidence_threshold=self.cfg.powerup_confidence_threshold,
             hold_frames=self.cfg.powerup_hold_frames,
-            cooldown_seconds=self.cfg.powerup_cooldown_seconds,
+            cooldown_seconds=self.level_spec.powerup_cooldown,
         )
 
-        # Game state
+        # Campaign state
         self.mode: str = "PLAYING" if start_in_playing else "MENU"
         self.phase: str = "IDLE"  # IDLE, SWAPPING, CLEARING, FALLING
         self.score: int = 0
         self.high_score: int = 0
-        self.level: int = 1
-        self.level_target: int = self.cfg.level_base_target
-        self.moves_left: int = self.cfg.initial_moves
+        self.bubbles_burst: int = 0
+        self.moves_left: int = self.level_spec.moves
         self.combo: int = 0
+        self.level_bonus: int = 0
+        self._level_clear_timer: float = 0.0
 
         # Interaction state
         self.hovered_cell: tuple[int, int] | None = None
+        self.grabbed_cell: tuple[int, int] | None = None
         self.selected_cell: tuple[int, int] | None = None
         self.drag_origin: tuple[int, int] | None = None
         self.hint_cells: tuple[tuple[int, int], tuple[int, int]] | None = None
@@ -82,6 +93,7 @@ class GestureCrushApp:
         self._pending_color_bomb_cells: set[tuple[int, int]] = set()
 
         self.renderer: GameRenderer | None = None
+        self._setup_level(1, reset_score=True)
 
     def _load_or_train_classifier(self, model_path: Path) -> PowerUpClassifier | None:
         if not model_path.exists():
@@ -94,23 +106,47 @@ class GestureCrushApp:
         except Exception:
             return None
 
-    def reset_game(self) -> None:
-        self.board.reset()
+    def _setup_level(self, level: int, reset_score: bool = False) -> None:
+        """Configure board, bubble colors, frost armor, moves, and target quota for a level."""
+        self.level = max(1, min(MAX_LEVEL, level))
+        self.level_spec = get_level_spec(self.level)
+        self.board.configure_level(
+            num_types=self.level_spec.num_colors,
+            initial_frosted=self.level_spec.initial_frosted,
+            frosted_spawn_chance=self.level_spec.frosted_spawn_chance,
+        )
         self.anims.clear_all()
+        self.powerup_detector.cooldown_seconds = self.level_spec.powerup_cooldown
         self.powerup_detector.reset()
-        self.score = 0
-        self.level = 1
-        self.level_target = self.cfg.level_base_target
-        self.moves_left = self.cfg.initial_moves
+
+        if reset_score:
+            self.score = 0
+        self.bubbles_burst = 0
+        self.moves_left = self.level_spec.moves
         self.combo = 0
+        self.level_bonus = 0
+        self._level_clear_timer = 0.0
         self.phase = "IDLE"
+        self.grabbed_cell = None
         self.selected_cell = None
         self.drag_origin = None
         self.hint_cells = None
+        self._pending_swap_anchors.clear()
+        self._pending_color_bomb_cells.clear()
+
+    def reset_game(self) -> None:
+        self._setup_level(1, reset_score=True)
         self.mode = "PLAYING"
 
+    def advance_next_level(self) -> None:
+        if self.level < MAX_LEVEL:
+            self._setup_level(self.level + 1, reset_score=False)
+            self.mode = "PLAYING"
+        else:
+            self.mode = "VICTORY"
+
     def attempt_swap(self, pos_a: tuple[int, int], pos_b: tuple[int, int]) -> bool:
-        """Initiate an animated swap between two adjacent cells."""
+        """Initiate an animated bubble swap between two adjacent cells."""
         if self.mode != "PLAYING" or self.phase != "IDLE":
             return False
         if not self.board.can_swap(pos_a, pos_b):
@@ -125,6 +161,7 @@ class GestureCrushApp:
         outcome = self.board.try_swap(pos_a, pos_b)
         self.hint_cells = None
         self.selected_cell = None
+        self.grabbed_cell = None
 
         if outcome.valid:
             self.moves_left = max(0, self.moves_left - 1)
@@ -142,7 +179,6 @@ class GestureCrushApp:
             self.phase = "SWAPPING"
             return True
 
-        # Invalid swap -> bounce back animation
         self.anims.swap = SwapAnim(
             pos_a=pos_a,
             pos_b=pos_b,
@@ -176,7 +212,7 @@ class GestureCrushApp:
             target = self.hovered_cell or (self.board.rows // 2, self.board.cols // 2)
             res = self.board.trigger_fist_bomb(target[0], target[1])
             cx, cy = self.renderer.cell_center(target[0], target[1])
-            self.anims.spawn_shockwave(cx, cy, self.cfg.cell_size * 2.2, col)
+            self.anims.spawn_shockwave(cx, cy, self.cfg.cell_size * 2.3, col)
             self.anims.spawn_text(f"{name.upper()} +{res.score_gained}", cx, cy - 24, col)
             self._begin_clear_animation(res)
             return True
@@ -199,38 +235,70 @@ class GestureCrushApp:
     def _begin_clear_animation(self, resolution) -> None:
         self.score += resolution.score_gained
         self.high_score = max(self.high_score, self.score)
-        self._check_level_up()
+        self.bubbles_burst += len(resolution.cleared_cells)
 
         assert self.renderer is not None
+        base_r = self.cfg.cell_size * 0.36
+
+        # Full bubble burst animation: swell, pop ring, flying droplets, disappear!
         for (r, c), gem in resolution.cleared_cells.items():
             self.anims.clears.append(
                 ClearAnim(row=r, col=c, gem=gem, duration=self.cfg.clear_duration)
             )
             cx, cy = self.renderer.cell_center(r, c)
-            self.anims.spawn_burst(cx, cy, GEM_COLORS[gem.kind % len(GEM_COLORS)], count=8)
+            self.anims.spawn_bubble_pop(
+                cx,
+                cy,
+                GEM_COLORS[gem.kind % len(GEM_COLORS)],
+                base_radius=base_r,
+                count=14,
+            )
 
-        if resolution.cleared_cells:
-            avg_r = sum(r for r, _ in resolution.cleared_cells) / len(resolution.cleared_cells)
-            avg_c = sum(c for _, c in resolution.cleared_cells) / len(resolution.cleared_cells)
+        # Frosted ice crack animation for 2-hit bubbles that lost their frost shell
+        for (r, c), _gem in resolution.cracked_cells.items():
+            cx, cy = self.renderer.cell_center(r, c)
+            self.anims.spawn_bubble_pop(
+                cx,
+                cy,
+                (195, 240, 255),
+                base_radius=base_r * 0.85,
+                count=8,
+            )
+
+        affected = list(resolution.cleared_cells.keys()) + list(resolution.cracked_cells.keys())
+        if affected:
+            avg_r = sum(r for r, _ in affected) / len(affected)
+            avg_c = sum(c for _, c in affected) / len(affected)
             cx, cy = self.renderer.cell_center(avg_r, avg_c)
             label = (
-                f"+{resolution.score_gained} ({resolution.combo}x)"
+                f"POP +{resolution.score_gained} ({resolution.combo}x)"
                 if resolution.combo > 1
                 else f"+{resolution.score_gained}"
             )
-            self.anims.spawn_text(label, cx, cy - 10, (255, 240, 140))
+            self.anims.spawn_text(label, cx, cy - 10, (255, 244, 150))
 
         self.phase = "CLEARING"
 
-    def _check_level_up(self) -> None:
-        while self.score >= self.level_target:
-            self.level += 1
-            self.level_target += self.cfg.level_base_target + (self.level - 1) * self.cfg.level_target_increment
-            self.moves_left += 12
+    def _check_level_outcome(self) -> None:
+        """Check whether the player cleared the level quota or ran out of moves."""
+        if self.bubbles_burst >= self.level_spec.target_bubbles:
+            self.level_bonus = self.moves_left * 50
+            self.score += self.level_bonus
+            self.high_score = max(self.high_score, self.score)
             if self.renderer is not None:
                 cx, cy = self.renderer.board_rect.center
-                self.anims.spawn_shockwave(cx, cy, 300.0, (64, 212, 255))
-                self.anims.spawn_text(f"LEVEL {self.level}! +12 MOVES", cx, cy - 40, (64, 212, 255))
+                self.anims.spawn_shockwave(cx, cy, 340.0, (74, 236, 136))
+                self.anims.spawn_bubble_pop(cx, cy, (255, 210, 66), base_radius=40.0, count=24)
+
+            if self.level >= MAX_LEVEL:
+                self.mode = "VICTORY"
+            else:
+                self.mode = "LEVEL_CLEAR"
+                self._level_clear_timer = self.cfg.level_clear_delay
+            return
+
+        if self.moves_left <= 0:
+            self.mode = "GAME_OVER"
 
     def _advance_board_phase(self) -> None:
         """Step the board animation FSM once blocking animations complete."""
@@ -240,7 +308,9 @@ class GestureCrushApp:
         if self.phase == "SWAPPING":
             if self._pending_color_bomb_cells:
                 self.combo = 1
-                res = self.board.clear_explicit_cells(self._pending_color_bomb_cells, combo=1)
+                res = self.board.clear_explicit_cells(
+                    self._pending_color_bomb_cells, combo=1, pierce_armor=True
+                )
                 self._pending_color_bomb_cells.clear()
                 self._pending_swap_anchors.clear()
                 self._begin_clear_animation(res)
@@ -274,6 +344,7 @@ class GestureCrushApp:
                 self.phase = "FALLING"
             else:
                 self.phase = "IDLE"
+                self._check_level_outcome()
 
         elif self.phase == "FALLING":
             self.combo += 1
@@ -287,8 +358,7 @@ class GestureCrushApp:
                     if self.renderer is not None:
                         cx, cy = self.renderer.board_rect.center
                         self.anims.spawn_text("AUTO-SHUFFLE!", cx, cy, (74, 232, 132))
-                if self.moves_left <= 0:
-                    self.mode = "GAME_OVER"
+                self._check_level_outcome()
 
     def run(self, max_frames: int | None = None) -> None:
         """Start the Pygame window, webcam thread, and main real-time loop."""
@@ -322,7 +392,12 @@ class GestureCrushApp:
                     elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
                         self._handle_mouse_up(event.pos)
 
-                # Poll latest webcam frame & run NumPy FSM + ML classifier
+                # Continuous auto-progression between cleared levels
+                if self.mode == "LEVEL_CLEAR":
+                    self._level_clear_timer -= dt
+                    if self._level_clear_timer <= 0.0:
+                        self.advance_next_level()
+
                 hand_frame = (
                     self.tracker.get_latest()
                     if self.tracker.available
@@ -334,6 +409,11 @@ class GestureCrushApp:
                 if self.mode == "PLAYING" and self.tracker.available:
                     if gesture_event.cursor_norm is not None:
                         self.hovered_cell = self.renderer.norm_to_cell(gesture_event.cursor_norm)
+                    if gesture_event.is_pinched and gesture_event.anchor_norm is not None:
+                        self.grabbed_cell = self.renderer.norm_to_cell(gesture_event.anchor_norm)
+                    else:
+                        self.grabbed_cell = None
+
                     if gesture_event.swipe is not None and gesture_event.swipe_origin_norm is not None:
                         origin = self.renderer.norm_to_cell(gesture_event.swipe_origin_norm)
                         if origin is not None:
@@ -344,18 +424,21 @@ class GestureCrushApp:
                         self.activate_powerup(powerup_pred.triggered)
 
                 self.anims.update(dt)
-                self._advance_board_phase()
+                if self.mode == "PLAYING":
+                    self._advance_board_phase()
 
                 render_state = RenderState(
                     mode=self.mode,
                     score=self.score,
                     high_score=self.high_score,
-                    level=self.level,
-                    level_target=self.level_target,
+                    level_spec=self.level_spec,
+                    bubbles_burst=self.bubbles_burst,
                     moves_left=self.moves_left,
                     combo=self.combo,
+                    level_bonus=self.level_bonus,
                     game_fps=clock.get_fps(),
                     hovered_cell=self.hovered_cell,
+                    grabbed_cell=self.grabbed_cell,
                     selected_cell=self.selected_cell,
                     hint_cells=self.hint_cells,
                     camera_available=self.tracker.available,
@@ -377,8 +460,13 @@ class GestureCrushApp:
     def _handle_key(self, key: int, now: float) -> bool:
         if key == pygame.K_ESCAPE:
             return False
-        if key == pygame.K_SPACE and self.mode == "MENU":
-            self.mode = "PLAYING"
+        if key == pygame.K_SPACE:
+            if self.mode == "MENU":
+                self.mode = "PLAYING"
+            elif self.mode == "LEVEL_CLEAR":
+                self.advance_next_level()
+            elif self.mode in ("GAME_OVER", "VICTORY"):
+                self.reset_game()
         elif key == pygame.K_r:
             self.reset_game()
         elif key == pygame.K_h and self.mode == "PLAYING":
@@ -389,15 +477,32 @@ class GestureCrushApp:
             self.activate_powerup("peace_shuffle")
         elif key == pygame.K_3 and self.powerup_detector.trigger_manual("rock_clear", now):
             self.activate_powerup("rock_clear")
+        elif self.mode == "PLAYING":
+            # Optional arrow-key swipe on the currently selected/hovered bubble
+            arrow_deltas = {
+                pygame.K_UP: (-1, 0),
+                pygame.K_DOWN: (1, 0),
+                pygame.K_LEFT: (0, -1),
+                pygame.K_RIGHT: (0, 1),
+            }
+            if key in arrow_deltas:
+                origin = self.selected_cell or self.hovered_cell
+                if origin is not None:
+                    dr, dc = arrow_deltas[key]
+                    self.attempt_swap(origin, (origin[0] + dr, origin[1] + dc))
         return True
 
     def _handle_mouse_down(self, pos: tuple[int, int]) -> None:
         if self.mode == "MENU":
             self.mode = "PLAYING"
             return
-        if self.mode == "GAME_OVER":
+        if self.mode == "LEVEL_CLEAR":
+            self.advance_next_level()
+            return
+        if self.mode in ("GAME_OVER", "VICTORY"):
             self.reset_game()
             return
+
         assert self.renderer is not None
         cell = self.renderer.screen_to_cell(*pos)
         if cell is None:
@@ -428,7 +533,7 @@ class GestureCrushApp:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="GestureCrush — Real-Time CV Match-3 Game")
+    parser = argparse.ArgumentParser(description="GestureCrush — Real-Time CV Bubble Match-3 Game")
     parser.add_argument("--no-camera", action="store_true", help="Disable webcam and use mouse/keyboard")
     parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL_PATH, help="Trained classifier path")

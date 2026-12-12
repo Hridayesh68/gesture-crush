@@ -104,3 +104,30 @@ def test_gravity_refill_and_powerups() -> None:
     assert len(rock_res.cleared_cells) >= 1
     board.apply_gravity_and_refill()
     assert all(board.grid[r][c] is not None for r in range(8) for c in range(8))
+
+
+def test_frosted_bubbles_take_two_hits_and_level_config_scales() -> None:
+    board = Match3Board(rows=4, cols=4, num_types=4, seed=11)
+    board.configure_level(num_types=4, initial_frosted=5, frosted_spawn_chance=0.0)
+    frosted_count = sum(
+        1 for r in range(4) for c in range(4) if board.grid[r][c] and board.grid[r][c].armor == 1
+    )
+    assert frosted_count == 5
+
+    # Match 3 where middle bubble is frosted: 2 outer pop, middle cracks armor to 0
+    _set_grid(
+        board,
+        [
+            [2, 2, 2, 1],
+            [0, 1, 3, 0],
+            [1, 3, 0, 2],
+            [3, 0, 1, 3],
+        ],
+    )
+    board.grid[0][1].armor = 1
+    res = board.resolve_matches(combo=1)
+    assert res is not None
+    assert (0, 0) in res.cleared_cells and (0, 2) in res.cleared_cells
+    assert (0, 1) in res.cracked_cells
+    assert board.grid[0][1] is not None and board.grid[0][1].armor == 0
+

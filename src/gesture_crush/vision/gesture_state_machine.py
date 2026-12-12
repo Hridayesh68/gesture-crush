@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from enum import Enum
 import time
@@ -23,7 +24,7 @@ class GestureState(str, Enum):
 
 
 class SwipeDirection(str, Enum):
-    """Cardinal swipe directions mapped to Match-3 tile swaps."""
+    """Cardinal swipe directions mapped to Match-3 bubble swaps."""
 
     UP = "UP"
     DOWN = "DOWN"
@@ -52,25 +53,27 @@ class GestureEvent:
     displacement: tuple[float, float]
     swipe: SwipeDirection | None = None
     swipe_origin_norm: tuple[float, float] | None = None
+    preview_direction: SwipeDirection | None = None
 
 
 class GestureStateMachine:
     """Tracks thumb-to-index distance and vector displacement using NumPy.
 
     Uses dual-threshold hysteresis for pinch detection, exponential moving average
-    (EMA) filtering for cursor stabilization, and magnitude + velocity + axis-dominance
-    checks to distinguish intentional directional swipes from hand jitter.
+    (EMA) filtering for cursor stabilization, and displacement + sliding-window
+    velocity + axis-dominance checks so holding a pinch and then flicking UP/DOWN/
+    LEFT/RIGHT feels crisp while rejecting slow drift and hand jitter.
     """
 
     def __init__(
         self,
-        pinch_engage_threshold: float = 0.055,
-        pinch_release_threshold: float = 0.085,
-        swipe_distance_threshold: float = 0.085,
-        swipe_min_velocity: float = 0.18,
-        cursor_ema_alpha: float = 0.42,
-        cooldown_seconds: float = 0.35,
-        axis_dominance_ratio: float = 1.30,
+        pinch_engage_threshold: float = 0.068,
+        pinch_release_threshold: float = 0.105,
+        swipe_distance_threshold: float = 0.065,
+        swipe_min_velocity: float = 0.12,
+        cursor_ema_alpha: float = 0.46,
+        cooldown_seconds: float = 0.30,
+        axis_dominance_ratio: float = 1.25,
     ) -> None:
         self.pinch_engage_threshold = pinch_engage_threshold
         self.pinch_release_threshold = pinch_release_threshold
@@ -85,6 +88,7 @@ class GestureStateMachine:
         self._anchor: np.ndarray | None = None
         self._anchor_time: float = 0.0
         self._cooldown_until: float = 0.0
+        self._pinch_trail: deque[tuple[float, np.ndarray]] = deque(maxlen=10)
 
     def reset(self) -> None:
         self.state = GestureState.IDLE
@@ -92,6 +96,31 @@ class GestureStateMachine:
         self._anchor = None
         self._anchor_time = 0.0
         self._cooldown_until = 0.0
+        self._pinch_trail.clear()
+
+    def _classify_direction(self, dx: float, dy: float) -> SwipeDirection | None:
+        abs_dx, abs_dy = abs(dx), abs(dy)
+        minor = max(1e-6, min(abs_dx, abs_dy))
+        major = max(abs_dx, abs_dy)
+        if major / minor < self.axis_dominance_ratio:
+            return None
+        if abs_dx > abs_dy:
+            return SwipeDirection.RIGHT if dx > 0 else SwipeDirection.LEFT
+        return SwipeDirection.DOWN if dy > 0 else SwipeDirection.UP
+
+    def _recent_velocity(self, now: float, current: np.ndarray) -> float:
+        """Compute peak movement speed over recent samples (~0.28s) so pausing mid-pinch still works."""
+        best = 0.0
+        for t, pos in reversed(self._pinch_trail):
+            dt = now - t
+            if dt <= 1e-4:
+                continue
+            if dt > 0.28 and best > 0.0:
+                break
+            vel = float(np.linalg.norm(current - pos)) / dt
+            if vel > best:
+                best = vel
+        return best
 
     def update(
         self,
@@ -115,10 +144,8 @@ class GestureStateMachine:
         thumb_xy = np.asarray(landmarks[THUMB_TIP_IDX, :2], dtype=np.float64)
         index_xy = np.asarray(landmarks[INDEX_TIP_IDX, :2], dtype=np.float64)
 
-        # Euclidean thumb-to-index distance in normalized camera space
         pinch_dist = float(np.linalg.norm(thumb_xy - index_xy))
 
-        # Use index fingertip when hovering, midpoint when pinched for stability
         raw_cursor = 0.5 * (thumb_xy + index_xy) if self.state == GestureState.PINCHED else index_xy
         if self._smoothed_cursor is None:
             self._smoothed_cursor = raw_cursor.copy()
@@ -129,12 +156,14 @@ class GestureStateMachine:
         cursor_tuple = (float(self._smoothed_cursor[0]), float(self._smoothed_cursor[1]))
         swipe: SwipeDirection | None = None
         swipe_origin: tuple[float, float] | None = None
+        preview_dir: SwipeDirection | None = None
         displacement = (0.0, 0.0)
 
         if self.state == GestureState.COOLDOWN:
             if now >= self._cooldown_until and pinch_dist >= self.pinch_release_threshold:
                 self.state = GestureState.HOVERING
                 self._anchor = None
+                self._pinch_trail.clear()
             return GestureEvent(
                 state=self.state,
                 cursor_norm=cursor_tuple,
@@ -147,8 +176,13 @@ class GestureStateMachine:
         if self.state in (GestureState.IDLE, GestureState.HOVERING):
             if pinch_dist <= self.pinch_engage_threshold:
                 self.state = GestureState.PINCHED
-                self._anchor = self._smoothed_cursor.copy()
+                midpoint = 0.5 * (thumb_xy + index_xy)
+                self._smoothed_cursor = midpoint.copy()
+                cursor_tuple = (float(midpoint[0]), float(midpoint[1]))
+                self._anchor = midpoint.copy()
                 self._anchor_time = now
+                self._pinch_trail.clear()
+                self._pinch_trail.append((now, midpoint.copy()))
             else:
                 self.state = GestureState.HOVERING
 
@@ -159,25 +193,29 @@ class GestureStateMachine:
             displacement = (dx, dy)
             dist = float(np.linalg.norm(vec))
             elapsed = max(1e-3, now - self._anchor_time)
-            velocity = dist / elapsed
+            avg_velocity = dist / elapsed
+            recent_vel = self._recent_velocity(now, self._smoothed_cursor)
+            self._pinch_trail.append((now, self._smoothed_cursor.copy()))
 
-            if dist >= self.swipe_distance_threshold and velocity >= self.swipe_min_velocity:
-                abs_dx, abs_dy = abs(dx), abs(dy)
-                minor = max(1e-6, min(abs_dx, abs_dy))
-                major = max(abs_dx, abs_dy)
-                if major / minor >= self.axis_dominance_ratio:
-                    if abs_dx > abs_dy:
-                        swipe = SwipeDirection.RIGHT if dx > 0 else SwipeDirection.LEFT
-                    else:
-                        swipe = SwipeDirection.DOWN if dy > 0 else SwipeDirection.UP
+            if dist >= self.swipe_distance_threshold * 0.35:
+                preview_dir = self._classify_direction(dx, dy)
+
+            if (
+                dist >= self.swipe_distance_threshold
+                and max(avg_velocity, recent_vel) >= self.swipe_min_velocity
+            ):
+                direction = self._classify_direction(dx, dy)
+                if direction is not None:
+                    swipe = direction
                     swipe_origin = (float(self._anchor[0]), float(self._anchor[1]))
                     self.state = GestureState.COOLDOWN
                     self._cooldown_until = now + self.cooldown_seconds
                     self._anchor = None
+                    self._pinch_trail.clear()
             elif pinch_dist >= self.pinch_release_threshold:
-                # Released pinch without completing a swipe
                 self.state = GestureState.HOVERING
                 self._anchor = None
+                self._pinch_trail.clear()
 
         anchor_tuple = (
             (float(self._anchor[0]), float(self._anchor[1]))
@@ -193,4 +231,5 @@ class GestureStateMachine:
             displacement=displacement,
             swipe=swipe,
             swipe_origin_norm=swipe_origin,
+            preview_direction=preview_dir,
         )

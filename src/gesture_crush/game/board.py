@@ -1,4 +1,4 @@
-"""Match-3 puzzle board engine with special gems, cascades, and power-ups."""
+"""Match-3 bubble board engine with special bubbles, frosted armor, cascades, and power-ups."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Iterable
 
 
 class SpecialType(str, Enum):
-    """Special gem modifiers earned from 4+ matches or L/T intersections."""
+    """Special bubble modifiers earned from 4+ matches or L/T intersections."""
 
     NONE = "none"
     ROW_BLAST = "row_blast"
@@ -20,11 +20,12 @@ class SpecialType(str, Enum):
 
 @dataclass
 class Gem:
-    """Single tile on the Match-3 board."""
+    """Single bubble tile on the Match-3 board."""
 
     gem_id: int
     kind: int
     special: SpecialType = SpecialType.NONE
+    armor: int = 0  # 0 = standard bubble, 1 = frosted 2-hit bubble
 
 
 @dataclass
@@ -50,17 +51,18 @@ class SwapOutcome:
 
 @dataclass
 class MatchResolution:
-    """Result of clearing a wave of matches or a power-up."""
+    """Result of bursting a wave of matched bubbles or triggering a power-up."""
 
     cleared_cells: dict[tuple[int, int], Gem]
     spawned_specials: dict[tuple[int, int], Gem]
     score_gained: int
     combo: int
+    cracked_cells: dict[tuple[int, int], Gem] = field(default_factory=dict)
 
 
 @dataclass
 class FallMove:
-    """Describes a gem falling from `from_row` (negative if newly spawned) to `to_row`."""
+    """Describes a bubble falling from `from_row` (negative if newly spawned) to `to_row`."""
 
     col: int
     from_row: int
@@ -69,7 +71,7 @@ class FallMove:
 
 
 class Match3Board:
-    """Stateful 8x8 Match-3 game board with cascading resolution and power-ups."""
+    """Stateful 8x8 Match-3 bubble board with cascading resolution and progressive difficulty."""
 
     def __init__(
         self,
@@ -83,6 +85,7 @@ class Match3Board:
         self.cols = cols
         self.num_types = num_types
         self.base_points = base_points
+        self.frosted_spawn_chance: float = 0.0
         self._rng = random.Random(seed)
         self._next_gem_id = 1
         self.grid: list[list[Gem | None]] = [
@@ -90,17 +93,41 @@ class Match3Board:
         ]
         self.reset()
 
-    def _new_gem(self, kind: int, special: SpecialType = SpecialType.NONE) -> Gem:
-        gem = Gem(gem_id=self._next_gem_id, kind=kind, special=special)
+    def _new_gem(
+        self,
+        kind: int,
+        special: SpecialType = SpecialType.NONE,
+        armor: int = 0,
+    ) -> Gem:
+        gem = Gem(gem_id=self._next_gem_id, kind=kind, special=special, armor=armor)
         self._next_gem_id += 1
         return gem
 
     def in_bounds(self, row: int, col: int) -> bool:
         return 0 <= row < self.rows and 0 <= col < self.cols
 
+    def configure_level(
+        self,
+        num_types: int,
+        initial_frosted: int = 0,
+        frosted_spawn_chance: float = 0.0,
+    ) -> None:
+        """Reconfigure board difficulty for a campaign level and spawn initial frosted bubbles."""
+        self.num_types = max(3, min(6, num_types))
+        self.frosted_spawn_chance = max(0.0, min(0.5, frosted_spawn_chance))
+        self.reset()
+
+        if initial_frosted > 0:
+            coords = [(r, c) for r in range(self.rows) for c in range(self.cols)]
+            self._rng.shuffle(coords)
+            for r, c in coords[: min(initial_frosted, len(coords))]:
+                gem = self.grid[r][c]
+                if gem is not None:
+                    gem.armor = 1
+
     def reset(self) -> None:
         """Populate a fresh board with no initial matches and at least one valid move."""
-        for _ in range(50):
+        for _ in range(60):
             for r in range(self.rows):
                 for c in range(self.cols):
                     forbidden: set[int] = set()
@@ -145,14 +172,11 @@ class Match3Board:
         gem_b = self.grid[r2][c2]
         assert gem_a is not None and gem_b is not None
 
-        # Perform tentative swap
         self.grid[r1][c1], self.grid[r2][c2] = gem_b, gem_a
 
-        # Color bomb swapped with any gem is always valid!
         if gem_a.special == SpecialType.COLOR_BOMB or gem_b.special == SpecialType.COLOR_BOMB:
             blast_cells: set[tuple[int, int]] = {pos_a, pos_b}
             if gem_a.special == SpecialType.COLOR_BOMB and gem_b.special == SpecialType.COLOR_BOMB:
-                # Double color bomb clears the entire board!
                 for r in range(self.rows):
                     for c in range(self.cols):
                         if self.grid[r][c] is not None:
@@ -176,7 +200,6 @@ class Match3Board:
         if self.find_matches():
             return SwapOutcome(valid=True, pos_a=pos_a, pos_b=pos_b)
 
-        # Revert invalid swap
         self.grid[r1][c1], self.grid[r2][c2] = gem_a, gem_b
         return SwapOutcome(valid=False, pos_a=pos_a, pos_b=pos_b)
 
@@ -185,7 +208,6 @@ class Match3Board:
         horiz_runs: list[tuple[int, list[tuple[int, int]]]] = []
         vert_runs: list[tuple[int, list[tuple[int, int]]]] = []
 
-        # Horizontal runs
         for r in range(self.rows):
             c = 0
             while c < self.cols:
@@ -204,7 +226,6 @@ class Match3Board:
                     horiz_runs.append((gem.kind, [(r, col) for col in range(c, end)]))
                 c = end
 
-        # Vertical runs
         for c in range(self.cols):
             r = 0
             while r < self.rows:
@@ -223,9 +244,7 @@ class Match3Board:
                     vert_runs.append((gem.kind, [(row, c) for row in range(r, end)]))
                 r = end
 
-        # Merge intersecting runs of the same kind (L / T / Cross shapes)
         raw_groups: list[tuple[int, set[tuple[int, int]], bool, bool, int]] = []
-        # tuple: (kind, cells, has_horiz, has_vert, max_run_len)
         for kind, cells in horiz_runs:
             raw_groups.append((kind, set(cells), True, False, len(cells)))
         for kind, cells in vert_runs:
@@ -264,7 +283,7 @@ class Match3Board:
         return groups
 
     def _expand_special_triggers(self, initial_cells: Iterable[tuple[int, int]]) -> set[tuple[int, int]]:
-        """Chain-expand any special gems caught in the cleared region."""
+        """Chain-expand any special bubbles caught in the cleared region."""
         to_clear: set[tuple[int, int]] = set(initial_cells)
         queue: list[tuple[int, int]] = list(initial_cells)
         visited_specials: set[tuple[int, int]] = set()
@@ -303,7 +322,7 @@ class Match3Board:
         combo: int = 1,
         preferred_anchors: set[tuple[int, int]] | None = None,
     ) -> MatchResolution | None:
-        """Clear all current matches, chain-trigger specials, and spawn earned specials."""
+        """Burst matched bubbles, crack frosted shells, chain specials, and spawn earned specials."""
         groups = self.find_matches()
         if not groups:
             return None
@@ -323,37 +342,46 @@ class Match3Board:
                     spawns[anchor] = (grp.kind, grp.spawn_special)
 
         expanded = self._expand_special_triggers(base_cells)
-        return self._clear_cells(expanded, spawns=spawns, combo=combo)
+        return self._clear_cells(expanded, spawns=spawns, combo=combo, pierce_armor=False)
 
     def clear_explicit_cells(
         self,
         cells: Iterable[tuple[int, int]],
         combo: int = 1,
+        pierce_armor: bool = True,
     ) -> MatchResolution:
         """Clear an explicit set of cells (used for color-bomb swaps and power-ups)."""
         expanded = self._expand_special_triggers(cells)
-        return self._clear_cells(expanded, spawns={}, combo=combo)
+        return self._clear_cells(expanded, spawns={}, combo=combo, pierce_armor=pierce_armor)
 
     def _clear_cells(
         self,
         cells: set[tuple[int, int]],
         spawns: dict[tuple[int, int], tuple[int, SpecialType]],
         combo: int,
+        pierce_armor: bool = False,
     ) -> MatchResolution:
         cleared: dict[tuple[int, int], Gem] = {}
+        cracked: dict[tuple[int, int], Gem] = {}
+
         for r, c in cells:
             gem = self.grid[r][c]
-            if gem is not None:
+            if gem is None:
+                continue
+            if not pierce_armor and gem.armor > 0 and (r, c) not in spawns:
+                gem.armor -= 1
+                cracked[(r, c)] = gem
+            else:
                 cleared[(r, c)] = gem
                 self.grid[r][c] = None
 
         spawned_specials: dict[tuple[int, int], Gem] = {}
         for (r, c), (kind, sp_type) in spawns.items():
-            new_gem = self._new_gem(kind, special=sp_type)
+            new_gem = self._new_gem(kind, special=sp_type, armor=0)
             self.grid[r][c] = new_gem
             spawned_specials[(r, c)] = new_gem
 
-        count = len(cleared)
+        count = len(cleared) + len(cracked)
         bonus_mult = 1.0 + 0.35 * max(0, combo - 1)
         size_bonus = max(0, count - 3) * 20
         score_gained = int((count * (self.base_points // 3) + size_bonus) * bonus_mult)
@@ -363,10 +391,11 @@ class Match3Board:
             spawned_specials=spawned_specials,
             score_gained=score_gained,
             combo=combo,
+            cracked_cells=cracked,
         )
 
     def apply_gravity_and_refill(self) -> list[FallMove]:
-        """Drop gems into empty spaces and spawn new gems from above the top row."""
+        """Drop remaining bubbles downward and spawn fresh bubbles from above the top row."""
         moves: list[FallMove] = []
 
         for c in range(self.cols):
@@ -380,10 +409,10 @@ class Match3Board:
                         moves.append(FallMove(col=c, from_row=r, to_row=write_row, gem=gem))
                     write_row -= 1
 
-            # Refill empty top cells
             spawn_offset = 1
             for r in range(write_row, -1, -1):
-                gem = self._new_gem(self._rng.randrange(self.num_types))
+                armor = 1 if self._rng.random() < self.frosted_spawn_chance else 0
+                gem = self._new_gem(self._rng.randrange(self.num_types), armor=armor)
                 self.grid[r][c] = gem
                 moves.append(FallMove(col=c, from_row=-spawn_offset, to_row=r, gem=gem))
                 spawn_offset += 1
@@ -406,7 +435,6 @@ class Match3Board:
                         return ((r, c), (nr, nc))
                     if g1.kind == g2.kind:
                         continue
-                    # Tentatively swap
                     self.grid[r][c], self.grid[nr][nc] = g2, g1
                     has_match = bool(self.find_matches())
                     self.grid[r][c], self.grid[nr][nc] = g1, g2
@@ -420,7 +448,7 @@ class Match3Board:
     # --- ML Power-Up Actions ---
 
     def trigger_fist_bomb(self, center_row: int, center_col: int) -> MatchResolution:
-        """Fist Bomb power-up: blasts a 3x3 region around the target cell."""
+        """Fist Bomb power-up: blasts a 3x3 region (piercing frost armor)."""
         center_row = max(0, min(self.rows - 1, center_row))
         center_col = max(0, min(self.cols - 1, center_col))
         cells = [
@@ -429,10 +457,10 @@ class Match3Board:
             for c in range(max(0, center_col - 1), min(self.cols, center_col + 2))
             if self.grid[r][c] is not None
         ]
-        return self.clear_explicit_cells(cells, combo=2)
+        return self.clear_explicit_cells(cells, combo=2, pierce_armor=True)
 
     def trigger_peace_shuffle(self) -> bool:
-        """Peace Shuffle power-up: shuffles gems until playable with no instant matches."""
+        """Peace Shuffle power-up: shuffles bubbles until playable with no instant matches."""
         gems: list[Gem] = [
             self.grid[r][c]
             for r in range(self.rows)
@@ -453,12 +481,11 @@ class Match3Board:
             if not self.find_matches() and self.has_valid_moves():
                 return True
 
-        # Fallback: clean reset preserving board dimensions
         self.reset()
         return True
 
     def trigger_rock_clear(self, preferred_kind: int | None = None) -> MatchResolution:
-        """Rock Clear power-up: wipes all gems of the preferred or most common color."""
+        """Rock Clear power-up: wipes all bubbles of the preferred or most common color."""
         if preferred_kind is None:
             counts = Counter(
                 self.grid[r][c].kind
@@ -476,4 +503,4 @@ class Match3Board:
             for c in range(self.cols)
             if self.grid[r][c] is not None and self.grid[r][c].kind == preferred_kind
         ]
-        return self.clear_explicit_cells(cells, combo=2)
+        return self.clear_explicit_cells(cells, combo=2, pierce_armor=True)

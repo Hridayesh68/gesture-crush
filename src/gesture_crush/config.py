@@ -1,4 +1,4 @@
-"""Central configuration constants for GestureCrush."""
+"""Central configuration constants and 10-level progression for GestureCrush."""
 
 from __future__ import annotations
 
@@ -10,6 +10,42 @@ MODELS_DIR = PROJECT_ROOT / "models"
 DEFAULT_MODEL_PATH = MODELS_DIR / "powerup_classifier.joblib"
 DATA_DIR = PROJECT_ROOT / "data"
 
+MAX_LEVEL = 10
+
+
+@dataclass(frozen=True)
+class LevelSpec:
+    """Difficulty tuning for a single level in the 10-level campaign."""
+
+    level: int
+    name: str
+    num_colors: int
+    moves: int
+    target_bubbles: int
+    initial_frosted: int = 0
+    frosted_spawn_chance: float = 0.0
+    powerup_cooldown: float = 7.0
+
+
+LEVELS: tuple[LevelSpec, ...] = (
+    LevelSpec(1, "Warm-Up Pop", num_colors=4, moves=35, target_bubbles=24, initial_frosted=0, frosted_spawn_chance=0.00, powerup_cooldown=6.0),
+    LevelSpec(2, "Double Splash", num_colors=4, moves=32, target_bubbles=34, initial_frosted=0, frosted_spawn_chance=0.00, powerup_cooldown=6.5),
+    LevelSpec(3, "First Frost", num_colors=5, moves=30, target_bubbles=44, initial_frosted=4, frosted_spawn_chance=0.03, powerup_cooldown=7.0),
+    LevelSpec(4, "Prism Drift", num_colors=5, moves=28, target_bubbles=56, initial_frosted=6, frosted_spawn_chance=0.05, powerup_cooldown=7.5),
+    LevelSpec(5, "Bubble Storm", num_colors=5, moves=27, target_bubbles=68, initial_frosted=8, frosted_spawn_chance=0.07, powerup_cooldown=8.0),
+    LevelSpec(6, "Six-Color Surge", num_colors=6, moves=26, target_bubbles=78, initial_frosted=10, frosted_spawn_chance=0.09, powerup_cooldown=8.5),
+    LevelSpec(7, "Glacier Grid", num_colors=6, moves=25, target_bubbles=90, initial_frosted=12, frosted_spawn_chance=0.11, powerup_cooldown=9.0),
+    LevelSpec(8, "Chain Pressure", num_colors=6, moves=24, target_bubbles=102, initial_frosted=14, frosted_spawn_chance=0.13, powerup_cooldown=9.5),
+    LevelSpec(9, "Hyper Frost", num_colors=6, moves=23, target_bubbles=116, initial_frosted=16, frosted_spawn_chance=0.15, powerup_cooldown=10.0),
+    LevelSpec(10, "Master Finale", num_colors=6, moves=22, target_bubbles=130, initial_frosted=20, frosted_spawn_chance=0.18, powerup_cooldown=10.5),
+)
+
+
+def get_level_spec(level: int) -> LevelSpec:
+    """Return the `LevelSpec` for levels 1..10 (clamped safely)."""
+    idx = max(0, min(len(LEVELS) - 1, level - 1))
+    return LEVELS[idx]
+
 
 @dataclass(frozen=True)
 class GameConfig:
@@ -19,7 +55,7 @@ class GameConfig:
     window_width: int = 1200
     window_height: int = 760
     target_fps: int = 60
-    window_title: str = "GestureCrush — CV Match-3"
+    window_title: str = "GestureCrush — CV Bubble Match-3"
 
     # Board geometry
     grid_rows: int = 8
@@ -30,15 +66,14 @@ class GameConfig:
     board_origin_y: int = 100
 
     # Gameplay
-    initial_moves: int = 30
-    level_base_target: int = 1500
-    level_target_increment: int = 1200
+    initial_moves: int = 35
     base_match_points: int = 60
+    level_clear_delay: float = 2.4
 
     # Animations (seconds)
     swap_duration: float = 0.18
-    fall_duration: float = 0.22
-    clear_duration: float = 0.20
+    fall_duration: float = 0.26
+    clear_duration: float = 0.28
 
     # Webcam & Vision
     camera_index: int = 0
@@ -47,36 +82,36 @@ class GameConfig:
     camera_fps: int = 30
 
     # Gesture State Machine (normalized coordinates in [0, 1])
-    pinch_engage_threshold: float = 0.055
-    pinch_release_threshold: float = 0.085
-    swipe_distance_threshold: float = 0.085
-    swipe_min_velocity: float = 0.18
-    cursor_ema_alpha: float = 0.42
-    swipe_cooldown_seconds: float = 0.35
+    pinch_engage_threshold: float = 0.068
+    pinch_release_threshold: float = 0.105
+    swipe_distance_threshold: float = 0.065
+    swipe_min_velocity: float = 0.12
+    cursor_ema_alpha: float = 0.46
+    swipe_cooldown_seconds: float = 0.30
 
     # ML Power-Up Classifier
     powerup_confidence_threshold: float = 0.80
     powerup_hold_frames: int = 10
-    powerup_cooldown_seconds: float = 8.0
+    powerup_cooldown_seconds: float = 6.0
 
 
-# Vibrant neon-jewel palette for gems (RGB)
+# Vibrant neon-bubble palette (RGB)
 GEM_COLORS: tuple[tuple[int, int, int], ...] = (
-    (255, 71, 102),   # 0: Ruby Red
-    (64, 196, 255),   # 1: Sapphire Cyan
-    (74, 232, 132),   # 2: Emerald Green
-    (255, 206, 68),   # 3: Topaz Gold
-    (184, 110, 255),  # 4: Amethyst Purple
-    (255, 138, 61),   # 5: Amber Orange
+    (255, 76, 114),   # 0: Coral Pink
+    (56, 204, 255),   # 1: Aqua Cyan
+    (74, 236, 136),   # 2: Mint Green
+    (255, 210, 66),   # 3: Sun Gold
+    (186, 112, 255),  # 4: Violet Berry
+    (255, 138, 61),   # 5: Tangerine
 )
 
 GEM_NAMES: tuple[str, ...] = (
-    "Ruby",
-    "Sapphire",
-    "Emerald",
-    "Topaz",
-    "Amethyst",
-    "Amber",
+    "Coral",
+    "Aqua",
+    "Mint",
+    "Gold",
+    "Violet",
+    "Tangerine",
 )
 
 # Power-up static sign labels
@@ -84,7 +119,7 @@ POWERUP_CLASSES: tuple[str, ...] = (
     "neutral",
     "fist_bomb",      # 3x3 Area Bomb around hovered/center tile
     "peace_shuffle",  # Free board shuffle without losing a move
-    "rock_clear",     # Color Clear: removes all gems of most common color
+    "rock_clear",     # Color Clear: removes all bubbles of hovered/most common color
 )
 
 POWERUP_DISPLAY: dict[str, tuple[str, str, tuple[int, int, int]]] = {

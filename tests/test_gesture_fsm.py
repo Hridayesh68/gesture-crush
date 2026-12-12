@@ -71,6 +71,36 @@ def test_jitter_and_slow_drift_do_not_trigger_swipe() -> None:
         )
         assert ev.swipe is None
 
-    # Very slow drift over 2.0 seconds (below min_velocity)
-    ev = fsm.update(_make_landmarks((0.62, 0.50), (0.64, 0.50)), timestamp=2.5)
-    assert ev.swipe is None
+    # Very slow drift over 2.5 seconds (below min_velocity)
+    for step in range(1, 16):
+        ev = fsm.update(
+            _make_landmarks((0.50 + step * 0.008, 0.50), (0.52 + step * 0.008, 0.50)),
+            timestamp=step * 0.25,
+        )
+        assert ev.swipe is None
+
+
+def test_pause_while_pinched_then_swipe_up_and_down() -> None:
+    fsm = GestureStateMachine(
+        pinch_engage_threshold=0.068,
+        pinch_release_threshold=0.105,
+        swipe_distance_threshold=0.065,
+        swipe_min_velocity=0.12,
+        cursor_ema_alpha=1.0,
+        cooldown_seconds=0.2,
+    )
+
+    # Pinch and hold still for 0.6s, then flick UP
+    fsm.update(_make_landmarks((0.50, 0.50), (0.52, 0.50)), timestamp=0.0)
+    fsm.update(_make_landmarks((0.50, 0.50), (0.52, 0.50)), timestamp=0.60)
+    ev = fsm.update(_make_landmarks((0.50, 0.42), (0.52, 0.42)), timestamp=0.70)
+    assert ev.swipe == SwipeDirection.UP
+
+    # Release and wait cooldown
+    fsm.update(_make_landmarks((0.40, 0.50), (0.56, 0.50)), timestamp=1.0)
+
+    # Pinch again and flick DOWN
+    fsm.update(_make_landmarks((0.50, 0.50), (0.52, 0.50)), timestamp=1.10)
+    ev2 = fsm.update(_make_landmarks((0.50, 0.59), (0.52, 0.59)), timestamp=1.20)
+    assert ev2.swipe == SwipeDirection.DOWN
+

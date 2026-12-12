@@ -37,23 +37,31 @@ gesture-crush/
 └── tests/                               # Unit & headless integration tests (pytest)
 ```
 
+## 10-Level Progressive Campaign
+
+Burst the target number of bubbles on each level to automatically advance through all 10 progressively harder levels:
+- **Levels 1–2 (Easy):** 4 bubble colors, generous move budgets (35–32 moves), and low burst quotas (24–34 bubbles) for smooth warm-up combos.
+- **Levels 3–5 (Medium):** 5 bubble colors, tighter moves (30–27), higher quotas (44–68), and **Frosted 2-Hit Bubbles** (match once to crack the ice shell, match again to burst!).
+- **Levels 6–10 (Hard → Master Finale):** All 6 bubble colors, 26–22 moves, 78–130 bubble burst quotas, and increasing frosted bubble spawn rates until clearing Level 10 for **Victory**.
+
 ## Controls
 
 ### Mid-Air Hand Gestures (Webcam Mode)
 | Gesture | Action |
 | :--- | :--- |
-| **Point (Index Finger)** | Aim cursor across the 8x8 gem board |
-| **Pinch (Thumb + Index) + Flick** | Swap the targeted gem Up / Down / Left / Right |
-| **Hold Fist** ✊ | **Fist Bomb** — Blasts a 3x3 area around the hovered tile |
+| **Point (Index Finger)** | Aim the cyan highlight box at any bubble on the 8×8 board |
+| **Pinch (Thumb + Index) + Swipe Up / Down / Left / Right** | Grab the bubble (box turns gold + yellow swipe arrow appears) and flick in the desired direction to swap and burst matching bubbles |
+| **Hold Fist** ✊ | **Fist Bomb** — Blasts a 3×3 area around the hovered bubble (pierces frost!) |
 | **Hold Peace Sign** ✌️ | **Peace Shuffle** — Remixes the board without spending a move |
-| **Hold Rock Sign** 🤘 | **Rock Clear** — Wipes all gems of the hovered (or most common) color |
+| **Hold Rock Sign** 🤘 | **Rock Clear** — Wipes all bubbles of the hovered (or most common) color |
 
 ### Mouse & Keyboard Fallback (works with or without a webcam)
-- **Mouse:** Click-drag or click two adjacent gems to swap
+- **Mouse:** Click-drag (or click two adjacent bubbles) to swap
+- **Arrow Keys (`↑` `↓` `←` `→`):** Swipe the hovered/selected bubble in that direction
 - **`1` / `2` / `3`:** Trigger Fist Bomb / Peace Shuffle / Rock Clear power-ups
 - **`H`:** Highlight a valid move hint
-- **`R`:** Restart game
-- **`Space`:** Start from menu | **`Esc`:** Quit
+- **`R`:** Restart campaign
+- **`Space`:** Start / continue to next level | **`Esc`:** Quit
 
 ## Quick Start
 
