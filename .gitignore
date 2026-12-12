@@ -19,5 +19,6 @@ venv/
 
 # Local collected datasets & downloaded model assets (trained model is tracked)
 data/raw/
+models/hand_landmarker.task
 *.mp4
 *.avi

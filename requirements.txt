@@ -1,5 +1,5 @@
 opencv-python>=4.9.0
-mediapipe>=0.10.14
+mediapipe>=0.10.14,<0.11
 pygame>=2.5.2
 numpy>=1.26.0
 scikit-learn>=1.4.0
