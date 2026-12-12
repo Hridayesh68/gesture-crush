@@ -96,6 +96,9 @@ class GestureCrushApp:
         self.hint_cells: tuple[tuple[int, int], tuple[int, int]] | None = None
         self._pending_swap_anchors: set[tuple[int, int]] = set()
         self._pending_color_bomb_cells: set[tuple[int, int]] = set()
+        self._last_hand_ts: float = -1.0
+        self._last_gesture_event = None
+        self._last_powerup_pred = None
 
         self.renderer: GameRenderer | None = None
         self._setup_level(1, reset_score=True)
@@ -438,10 +441,26 @@ class GestureCrushApp:
                     if self.tracker.available
                     else HandFrame(rgb_frame=None, landmarks=None)
                 )
-                gesture_event = self.fsm.update(hand_frame.landmarks, timestamp=now)
-                # Pause ML power-up detection while fist-locked so holding a fist never fires a power-up
-                powerup_landmarks = None if gesture_event.is_locked else hand_frame.landmarks
-                powerup_pred = self.powerup_detector.update(powerup_landmarks, now=now)
+                # Only step the FSM & ML detector when a fresh webcam frame arrives
+                if (
+                    self._last_gesture_event is None
+                    or hand_frame.timestamp != self._last_hand_ts
+                    or not self.tracker.available
+                ):
+                    self._last_hand_ts = hand_frame.timestamp
+                    ts = hand_frame.timestamp if hand_frame.timestamp > 0.0 else now
+                    gesture_event = self.fsm.update(hand_frame.landmarks, timestamp=ts)
+                    powerup_landmarks = None if gesture_event.is_locked else hand_frame.landmarks
+                    powerup_pred = self.powerup_detector.update(powerup_landmarks, now=now)
+                    self._last_gesture_event = gesture_event
+                    self._last_powerup_pred = powerup_pred
+                else:
+                    # Intermediate render frame: keep current state without re-firing one-shot events
+                    gesture_event = self._last_gesture_event
+                    gesture_event.swipe = None
+                    gesture_event.swipe_origin_norm = None
+                    powerup_pred = self._last_powerup_pred
+                    powerup_pred.triggered = None
 
                 if self.mode == "PLAYING" and self.tracker.available:
                     if gesture_event.is_locked and gesture_event.anchor_norm is not None:

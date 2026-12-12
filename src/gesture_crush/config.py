@@ -88,10 +88,10 @@ class GameConfig:
     # Gesture State Machine (Fist-Lock & Swipe in normalized coordinates [0, 1])
     fist_engage_ratio: float = 1.28
     fist_release_ratio: float = 1.48
-    swipe_distance_threshold: float = 0.065
-    swipe_min_velocity: float = 0.12
-    cursor_ema_alpha: float = 0.46
-    swipe_cooldown_seconds: float = 0.30
+    swipe_distance_threshold: float = 0.055
+    swipe_min_velocity: float = 0.04
+    cursor_ema_alpha: float = 0.50
+    swipe_cooldown_seconds: float = 0.25
 
     # ML Power-Up Classifier
     powerup_confidence_threshold: float = 0.80

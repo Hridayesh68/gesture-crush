@@ -113,11 +113,11 @@ class GestureStateMachine:
         fist_engage_ratio: float = 1.28,
         fist_release_ratio: float = 1.48,
         min_curled_fingers: int = 3,
-        swipe_distance_threshold: float = 0.065,
-        swipe_min_velocity: float = 0.12,
-        cursor_ema_alpha: float = 0.46,
-        cooldown_seconds: float = 0.30,
-        axis_dominance_ratio: float = 1.25,
+        swipe_distance_threshold: float = 0.055,
+        swipe_min_velocity: float = 0.04,
+        cursor_ema_alpha: float = 0.50,
+        cooldown_seconds: float = 0.25,
+        axis_dominance_ratio: float = 1.08,
     ) -> None:
         self.fist_engage_ratio = fist_engage_ratio
         self.fist_release_ratio = fist_release_ratio
@@ -247,7 +247,7 @@ class GestureStateMachine:
                 recent_vel = self._recent_velocity(now, self._smoothed_cursor)
                 self._lock_trail.append((now, self._smoothed_cursor.copy()))
 
-                if dist >= self.swipe_distance_threshold * 0.35:
+                if dist >= max(0.020, self.swipe_distance_threshold * 0.35):
                     preview_dir = self._classify_direction(dx, dy)
 
                 if (
