@@ -11,6 +11,9 @@ DEFAULT_MODEL_PATH = MODELS_DIR / "powerup_classifier.joblib"
 DATA_DIR = PROJECT_ROOT / "data"
 
 MAX_LEVEL = 10
+MIN_GRID_SIZE = 5
+MAX_GRID_SIZE = 10
+DEFAULT_GRID_SIZE = 6
 
 
 @dataclass(frozen=True)
@@ -57,11 +60,12 @@ class GameConfig:
     target_fps: int = 60
     window_title: str = "GestureCrush — CV Bubble Match-3"
 
-    # Board geometry
-    grid_rows: int = 8
-    grid_cols: int = 8
+    # Board geometry (fixed board pixel box, cell_size adapts dynamically to grid size)
+    grid_rows: int = DEFAULT_GRID_SIZE
+    grid_cols: int = DEFAULT_GRID_SIZE
     num_gem_types: int = 6
-    cell_size: int = 76
+    board_pixel_size: int = 608
+    cell_size: int = 608 // DEFAULT_GRID_SIZE
     board_origin_x: int = 60
     board_origin_y: int = 100
 

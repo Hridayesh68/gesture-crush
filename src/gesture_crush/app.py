@@ -9,9 +9,12 @@ import time
 import pygame
 
 from .config import (
+    DEFAULT_GRID_SIZE,
     DEFAULT_MODEL_PATH,
     GEM_COLORS,
+    MAX_GRID_SIZE,
     MAX_LEVEL,
+    MIN_GRID_SIZE,
     POWERUP_DISPLAY,
     GameConfig,
     LevelSpec,
@@ -38,12 +41,14 @@ class GestureCrushApp:
         self.cfg = cfg or GameConfig()
         self.use_camera = use_camera
         self.model_path = model_path
+        self._seed = seed
+        self.grid_size: int = max(MIN_GRID_SIZE, min(MAX_GRID_SIZE, self.cfg.grid_rows))
 
         self.level: int = 1
         self.level_spec: LevelSpec = get_level_spec(1)
         self.board = Match3Board(
-            rows=self.cfg.grid_rows,
-            cols=self.cfg.grid_cols,
+            rows=self.grid_size,
+            cols=self.grid_size,
             num_types=self.level_spec.num_colors,
             base_points=self.cfg.base_match_points,
             seed=seed,
@@ -106,15 +111,41 @@ class GestureCrushApp:
         except Exception:
             return None
 
+    def set_grid_size(self, new_size: int) -> bool:
+        """Resize the NxN bubble grid (5x5..10x10) live and rebuild the board cleanly."""
+        clamped = max(MIN_GRID_SIZE, min(MAX_GRID_SIZE, new_size))
+        if clamped == self.grid_size:
+            return False
+        self.grid_size = clamped
+        self.board = Match3Board(
+            rows=self.grid_size,
+            cols=self.grid_size,
+            num_types=self.level_spec.num_colors,
+            base_points=self.cfg.base_match_points,
+            seed=self._seed,
+        )
+        if self.renderer is not None:
+            self.renderer.set_grid_size(self.grid_size)
+        self._setup_level(self.level, reset_score=False)
+        if self.renderer is not None:
+            cx, cy = self.renderer.board_rect.center
+            self.anims.spawn_text(f"GRID: {self.grid_size}x{self.grid_size}", cx, cy - 20, (64, 214, 255))
+        return True
+
     def _setup_level(self, level: int, reset_score: bool = False) -> None:
         """Configure board, bubble colors, frost armor, moves, and target quota for a level."""
         self.level = max(1, min(MAX_LEVEL, level))
         self.level_spec = get_level_spec(self.level)
+        # Scale frosted count proportionally so small grids (e.g. 5x5, 6x6) stay balanced
+        max_frosted = int(self.grid_size * self.grid_size * 0.30)
+        scaled_frosted = min(self.level_spec.initial_frosted, max_frosted)
         self.board.configure_level(
             num_types=self.level_spec.num_colors,
-            initial_frosted=self.level_spec.initial_frosted,
+            initial_frosted=scaled_frosted,
             frosted_spawn_chance=self.level_spec.frosted_spawn_chance,
         )
+        if self.renderer is not None:
+            self.renderer.set_grid_size(self.grid_size)
         self.anims.clear_all()
         self.powerup_detector.cooldown_seconds = self.level_spec.powerup_cooldown
         self.powerup_detector.reset()
@@ -215,7 +246,7 @@ class GestureCrushApp:
             target = self.hovered_cell or (self.board.rows // 2, self.board.cols // 2)
             res = self.board.trigger_fist_bomb(target[0], target[1])
             cx, cy = self.renderer.cell_center(target[0], target[1])
-            self.anims.spawn_shockwave(cx, cy, self.cfg.cell_size * 2.3, col)
+            self.anims.spawn_shockwave(cx, cy, self.renderer.cell_size * 2.3, col)
             self.anims.spawn_text(f"{name.upper()} +{res.score_gained}", cx, cy - 24, col)
             self._begin_clear_animation(res)
             return True
@@ -241,7 +272,7 @@ class GestureCrushApp:
         self.bubbles_burst += len(resolution.cleared_cells)
 
         assert self.renderer is not None
-        base_r = self.cfg.cell_size * 0.36
+        base_r = self.renderer.cell_size * 0.36
 
         # Full bubble burst animation: swell, pop ring, flying droplets, disappear!
         for (r, c), gem in resolution.cleared_cells.items():
@@ -370,6 +401,7 @@ class GestureCrushApp:
         pygame.display.set_caption(self.cfg.window_title)
         clock = pygame.time.Clock()
         self.renderer = GameRenderer(self.cfg)
+        self.renderer.set_grid_size(self.grid_size)
 
         if self.use_camera:
             self.tracker.start()
@@ -437,6 +469,7 @@ class GestureCrushApp:
 
                 render_state = RenderState(
                     mode=self.mode,
+                    grid_size=self.grid_size,
                     score=self.score,
                     high_score=self.high_score,
                     level_spec=self.level_spec,
@@ -477,6 +510,10 @@ class GestureCrushApp:
                 self.reset_game()
         elif key == pygame.K_r:
             self.reset_game()
+        elif key in (pygame.K_MINUS, pygame.K_KP_MINUS, pygame.K_LEFTBRACKET):
+            self.set_grid_size(self.grid_size - 1)
+        elif key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS, pygame.K_RIGHTBRACKET):
+            self.set_grid_size(self.grid_size + 1)
         elif key == pygame.K_h and self.mode == "PLAYING":
             self.hint_cells = self.board.find_hint()
         elif key == pygame.K_1 and self.powerup_detector.trigger_manual("three_bomb", now):
@@ -501,6 +538,13 @@ class GestureCrushApp:
         return True
 
     def _handle_mouse_down(self, pos: tuple[int, int]) -> None:
+        assert self.renderer is not None
+        # Allow resizing the grid via [-] / [+] buttons on Menu or during play
+        delta = self.renderer.hit_grid_button(pos)
+        if delta != 0:
+            self.set_grid_size(self.grid_size + delta)
+            return
+
         if self.mode == "MENU":
             self.mode = "PLAYING"
             return
@@ -511,7 +555,6 @@ class GestureCrushApp:
             self.reset_game()
             return
 
-        assert self.renderer is not None
         cell = self.renderer.screen_to_cell(*pos)
         if cell is None:
             self.selected_cell = None
@@ -545,10 +588,17 @@ def main() -> None:
     parser.add_argument("--no-camera", action="store_true", help="Disable webcam and use mouse/keyboard")
     parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
     parser.add_argument("--model", type=Path, default=DEFAULT_MODEL_PATH, help="Trained classifier path")
+    parser.add_argument(
+        "--grid-size",
+        type=int,
+        default=DEFAULT_GRID_SIZE,
+        help=f"Grid dimensions NxN ({MIN_GRID_SIZE}..{MAX_GRID_SIZE}, default: {DEFAULT_GRID_SIZE})",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Optional RNG seed for board generation")
     args = parser.parse_args()
 
-    cfg = GameConfig(camera_index=args.camera)
+    size = max(MIN_GRID_SIZE, min(MAX_GRID_SIZE, args.grid_size))
+    cfg = GameConfig(camera_index=args.camera, grid_rows=size, grid_cols=size)
     app = GestureCrushApp(cfg=cfg, use_camera=not args.no_camera, model_path=args.model, seed=args.seed)
     app.run()
 

@@ -9,7 +9,15 @@ import time
 import numpy as np
 import pygame
 
-from ..config import GEM_COLORS, MAX_LEVEL, POWERUP_DISPLAY, GameConfig, LevelSpec
+from ..config import (
+    GEM_COLORS,
+    MAX_GRID_SIZE,
+    MAX_LEVEL,
+    MIN_GRID_SIZE,
+    POWERUP_DISPLAY,
+    GameConfig,
+    LevelSpec,
+)
 from ..game import AnimationManager, Gem, Match3Board, SpecialType
 from ..ml import PowerUpDetector, PowerUpPrediction
 from ..vision import GestureEvent, GestureState, HandFrame, SwipeDirection, draw_hand_overlay
@@ -34,6 +42,7 @@ class RenderState:
     """Snapshot of game, level, vision, and ML state passed to the renderer each frame."""
 
     mode: str  # "MENU", "PLAYING", "LEVEL_CLEAR", "VICTORY", "GAME_OVER"
+    grid_size: int
     score: int
     high_score: int
     level_spec: LevelSpec
@@ -65,40 +74,68 @@ class GameRenderer:
         self.font_body = pygame.font.SysFont("dejavusans", 15)
         self.font_small = pygame.font.SysFont("dejavusans", 13)
 
+        self.grid_rows = cfg.grid_rows
+        self.grid_cols = cfg.grid_cols
+        self.cell_size = cfg.board_pixel_size // max(1, self.grid_cols)
+        self.board_origin_x = cfg.board_origin_x
+        self.board_origin_y = cfg.board_origin_y
         self.board_rect = pygame.Rect(
             cfg.board_origin_x,
             cfg.board_origin_y,
-            cfg.grid_cols * cfg.cell_size,
-            cfg.grid_rows * cfg.cell_size,
+            cfg.board_pixel_size,
+            cfg.board_pixel_size,
         )
         self.right_x = self.board_rect.right + 32
         self.right_w = cfg.window_width - self.right_x - 32
         self.pip_rect = pygame.Rect(self.right_x, cfg.board_origin_y, self.right_w, 240)
 
+        # Clickable Grid Size [- / +] control rects in top header
+        ctrl_x = self.board_rect.right - 208
+        self.grid_ctrl_rect = pygame.Rect(ctrl_x, 28, 208, 34)
+        self.grid_dec_rect = pygame.Rect(ctrl_x + 76, 32, 28, 26)
+        self.grid_inc_rect = pygame.Rect(ctrl_x + 172, 32, 28, 26)
+        self.set_grid_size(cfg.grid_rows)
+
+    def set_grid_size(self, size: int) -> None:
+        """Dynamically recompute cell size and centered board origin for an NxN grid."""
+        self.grid_rows = size
+        self.grid_cols = size
+        self.cell_size = self.cfg.board_pixel_size // max(1, size)
+        actual_px = self.cell_size * size
+        pad = (self.cfg.board_pixel_size - actual_px) // 2
+        self.board_origin_x = self.cfg.board_origin_x + pad
+        self.board_origin_y = self.cfg.board_origin_y + pad
+
+    def hit_grid_button(self, pos: tuple[int, int]) -> int:
+        """Return -1 if [-] clicked, +1 if [+] clicked, or 0 otherwise."""
+        if self.grid_dec_rect.collidepoint(pos):
+            return -1
+        if self.grid_inc_rect.collidepoint(pos):
+            return 1
+        return 0
+
     def cell_center(self, row: float, col: float) -> tuple[float, float]:
-        cs = self.cfg.cell_size
+        cs = self.cell_size
         return (
-            self.cfg.board_origin_x + (col + 0.5) * cs,
-            self.cfg.board_origin_y + (row + 0.5) * cs,
+            self.board_origin_x + (col + 0.5) * cs,
+            self.board_origin_y + (row + 0.5) * cs,
         )
 
     def screen_to_cell(self, x: int, y: int) -> tuple[int, int] | None:
-        if not self.board_rect.collidepoint(x, y):
-            return None
-        col = (x - self.cfg.board_origin_x) // self.cfg.cell_size
-        row = (y - self.cfg.board_origin_y) // self.cfg.cell_size
-        if 0 <= row < self.cfg.grid_rows and 0 <= col < self.cfg.grid_cols:
+        col = (x - self.board_origin_x) // self.cell_size
+        row = (y - self.board_origin_y) // self.cell_size
+        if 0 <= row < self.grid_rows and 0 <= col < self.grid_cols:
             return (int(row), int(col))
         return None
 
     def norm_to_cell(self, norm_xy: tuple[float, float] | None) -> tuple[int, int] | None:
-        """Map normalized webcam hand coordinates `[0, 1] x [0, 1]` to an 8x8 board cell."""
+        """Map normalized webcam hand coordinates `[0, 1] x [0, 1]` to an NxN board cell."""
         if norm_xy is None:
             return None
         nx = max(0.0, min(0.9999, (norm_xy[0] - 0.12) / 0.76))
         ny = max(0.0, min(0.9999, (norm_xy[1] - 0.12) / 0.76))
-        col = int(nx * self.cfg.grid_cols)
-        row = int(ny * self.cfg.grid_rows)
+        col = int(nx * self.grid_cols)
+        row = int(ny * self.grid_rows)
         return (row, col)
 
     def render(
@@ -122,16 +159,18 @@ class GameRenderer:
             self._draw_overlay(
                 surface,
                 title="GESTURE CRUSH",
-                subtitle="10-Level Touchless Bubble Match-3 Campaign",
+                subtitle=f"10-Level Touchless Bubble Match-3  •  Grid: {state.grid_size}x{state.grid_size}",
                 lines=[
                     "1. Open Hand: move around — cursor shifts freely across bubbles without locking.",
                     "2. Close Fingers Into a FIST: locks onto that bubble position!",
                     "3. Hold FIST & Swipe UP / DOWN / LEFT / RIGHT: bursts matching adjacent bubbles!",
-                    "4. Open hand to unlock  |  Hold 3 Fingers (Bomb), Peace (Shuffle), Rock (Wipe).",
+                    "4. Grid Size: click [-] / [+] above or press - / + keys (5x5 to 10x10).",
                 ],
                 cta="Press SPACE or Click to Start Level 1",
                 accent=ACCENT_CYAN,
             )
+            # Re-draw Grid Size selector on top of menu dim so it stays clickable & crisp
+            self._draw_grid_selector(surface, state.grid_size)
         elif state.mode == "LEVEL_CLEAR":
             lvl = state.level_spec
             self._draw_overlay(
@@ -183,6 +222,7 @@ class GameRenderer:
             TEXT_MUTED,
         )
         surface.blit(sub, (self.cfg.board_origin_x, 56))
+        self._draw_grid_selector(surface, state.grid_size)
 
         cam_fps = state.hand_frame.camera_fps if state.camera_available else 0.0
         badge_text = (
@@ -207,6 +247,65 @@ class GameRenderer:
         )
         surface.blit(badge_surf, (bx, 37))
 
+    def _draw_grid_selector(self, surface: pygame.Surface, grid_size: int) -> None:
+        """Draw the interactive `GRID [-] NxN [+]` selector widget."""
+        pygame.draw.rect(surface, PANEL_BG, self.grid_ctrl_rect, border_radius=9)
+        pygame.draw.rect(surface, PANEL_BORDER, self.grid_ctrl_rect, width=1, border_radius=9)
+
+        lbl = self.font_small.render("GRID", True, TEXT_MUTED)
+        surface.blit(lbl, (self.grid_ctrl_rect.x + 14, self.grid_ctrl_rect.y + 9))
+
+        can_dec = grid_size > MIN_GRID_SIZE
+        can_inc = grid_size < MAX_GRID_SIZE
+
+        pygame.draw.rect(
+            surface,
+            CELL_LIGHT if can_dec else CELL_DARK,
+            self.grid_dec_rect,
+            border_radius=6,
+        )
+        pygame.draw.rect(
+            surface,
+            ACCENT_CYAN if can_dec else PANEL_BORDER,
+            self.grid_dec_rect,
+            width=1,
+            border_radius=6,
+        )
+        minus = self.font_h2.render("-", True, TEXT_PRIMARY if can_dec else TEXT_MUTED)
+        surface.blit(
+            minus,
+            (
+                self.grid_dec_rect.centerx - minus.get_width() // 2,
+                self.grid_dec_rect.centery - minus.get_height() // 2 - 1,
+            ),
+        )
+
+        val = self.font_h2.render(f"{grid_size}x{grid_size}", True, ACCENT_GOLD)
+        mid_x = (self.grid_dec_rect.right + self.grid_inc_rect.left) // 2
+        surface.blit(val, (mid_x - val.get_width() // 2, self.grid_ctrl_rect.y + 6))
+
+        pygame.draw.rect(
+            surface,
+            CELL_LIGHT if can_inc else CELL_DARK,
+            self.grid_inc_rect,
+            border_radius=6,
+        )
+        pygame.draw.rect(
+            surface,
+            ACCENT_CYAN if can_inc else PANEL_BORDER,
+            self.grid_inc_rect,
+            width=1,
+            border_radius=6,
+        )
+        plus = self.font_h2.render("+", True, TEXT_PRIMARY if can_inc else TEXT_MUTED)
+        surface.blit(
+            plus,
+            (
+                self.grid_inc_rect.centerx - plus.get_width() // 2,
+                self.grid_inc_rect.centery - plus.get_height() // 2 - 1,
+            ),
+        )
+
     def _draw_board(
         self,
         surface: pygame.Surface,
@@ -219,12 +318,12 @@ class GameRenderer:
         pygame.draw.rect(surface, PANEL_BG, outer, border_radius=16)
         pygame.draw.rect(surface, PANEL_BORDER, outer, width=2, border_radius=16)
 
-        cs = self.cfg.cell_size
+        cs = self.cell_size
         for r in range(board.rows):
             for c in range(board.cols):
                 rect = pygame.Rect(
-                    self.cfg.board_origin_x + c * cs,
-                    self.cfg.board_origin_y + r * cs,
+                    self.board_origin_x + c * cs,
+                    self.board_origin_y + r * cs,
                     cs,
                     cs,
                 )
@@ -235,8 +334,8 @@ class GameRenderer:
             pulse = int(145 + 105 * math.sin(now * 6.5))
             for r, c in state.hint_cells:
                 rect = pygame.Rect(
-                    self.cfg.board_origin_x + c * cs + 2,
-                    self.cfg.board_origin_y + r * cs + 2,
+                    self.board_origin_x + c * cs + 2,
+                    self.board_origin_y + r * cs + 2,
                     cs - 4,
                     cs - 4,
                 )
@@ -245,8 +344,8 @@ class GameRenderer:
         if state.hovered_cell is not None:
             r, c = state.hovered_cell
             rect = pygame.Rect(
-                self.cfg.board_origin_x + c * cs + 2,
-                self.cfg.board_origin_y + r * cs + 2,
+                self.board_origin_x + c * cs + 2,
+                self.board_origin_y + r * cs + 2,
                 cs - 4,
                 cs - 4,
             )
@@ -257,8 +356,8 @@ class GameRenderer:
         if active_cell is not None:
             r, c = active_cell
             rect = pygame.Rect(
-                self.cfg.board_origin_x + c * cs + 3,
-                self.cfg.board_origin_y + r * cs + 3,
+                self.board_origin_x + c * cs + 3,
+                self.board_origin_y + r * cs + 3,
                 cs - 6,
                 cs - 6,
             )
@@ -341,7 +440,7 @@ class GameRenderer:
     ) -> None:
         dr, dc = direction.to_delta()
         target = (origin[0] + dr, origin[1] + dc)
-        if not (0 <= target[0] < self.cfg.grid_rows and 0 <= target[1] < self.cfg.grid_cols):
+        if not (0 <= target[0] < self.grid_rows and 0 <= target[1] < self.grid_cols):
             return
         ox, oy = self.cell_center(origin[0], origin[1])
         tx, ty = self.cell_center(target[0], target[1])
@@ -365,7 +464,7 @@ class GameRenderer:
     ) -> None:
         if scale <= 0.04:
             return
-        r = max(4.0, (self.cfg.cell_size * 0.37) * scale)
+        r = max(4.0, (self.cell_size * 0.37) * scale)
         color = GEM_COLORS[gem.kind % len(GEM_COLORS)]
 
         if flash > 0.0:

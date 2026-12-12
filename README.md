@@ -3,7 +3,7 @@
 **Tech Stack:** OpenCV, MediaPipe Hands, Pygame, NumPy, Scikit-Learn
 
 ## Overview
-- **Touchless Match-3 Engine:** Engineered an 8x8 Match-3 puzzle game in Pygame controlled via mid-air hand gestures using background-threaded OpenCV + MediaPipe Hands tracking for low-latency 30+ FPS webcam capture.
+- **Touchless Match-3 Engine:** Engineered a dynamic bubble Match-3 puzzle game in Pygame (default **6×6**, resizable in-app from **5×5 up to 10×10**) controlled via mid-air hand gestures using background-threaded OpenCV + MediaPipe Hands tracking for low-latency 30+ FPS webcam capture.
 - **Coordinate-Based Gesture State Machine:** Built a NumPy finite state machine (`IDLE → HOVERING → PINCHED → COOLDOWN`) tracking thumb-to-index Euclidean distance with dual-threshold hysteresis, EMA cursor smoothing, and vector displacement/velocity/axis-dominance checks to distinguish intentional directional swipes from hand jitter.
 - **ML Power-Up Classifier:** Trained and deployed a lightweight Scikit-Learn MLP classifier on wrist-centered, scale-normalized 21-point 3D hand landmarks (73-D feature vector) to detect custom static signs for in-game power-ups with confidence gating, hold-frame stability, and cooldowns.
 
@@ -61,6 +61,7 @@ Burst the target number of bubbles on each level to automatically advance throug
 - **Mouse:** Click-drag (or click two adjacent bubbles) to swap
 - **Arrow Keys (`↑` `↓` `←` `→`):** Swipe the hovered/selected bubble in that direction
 - **`1` / `2` / `3`:** Trigger Fist Bomb / Peace Shuffle / Rock Clear power-ups
+- **`-` / `+` (or `[` / `]` or header `[-]` / `[+]` buttons):** Decrease / increase grid size (`5×5` up to `10×10`, default `6×6`)
 - **`H`:** Highlight a valid move hint
 - **`R`:** Restart campaign
 - **`Space`:** Start / continue to next level | **`Esc`:** Quit

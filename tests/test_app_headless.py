@@ -27,9 +27,23 @@ def test_headless_app_loop_and_level_clear_flow(monkeypatch) -> None:
     app.run(max_frames=12)
 
     assert app.level == 1
+    assert app.grid_size == 6
+    assert app.board.rows == 6 and app.board.cols == 6
     assert app.board.num_types == 4
     assert app.board.has_valid_moves()
     assert app.renderer is not None
+
+    # Dynamic in-app grid resizing: increase to 8x8 and decrease to 5x5
+    assert app.set_grid_size(8) is True
+    assert app.board.rows == 8 and app.board.cols == 8
+    assert app.renderer.grid_rows == 8 and app.renderer.grid_cols == 8
+    assert app.set_grid_size(5) is True
+    assert app.board.rows == 5 and app.board.cols == 5
+    # Clamping bounds (cannot go below 5 or above 10)
+    assert app.set_grid_size(3) is False
+    assert app.set_grid_size(12) is True
+    assert app.grid_size == 10
+    assert app.set_grid_size(6) is True
 
     # Verify power-ups burst bubbles & advance bubble quota
     assert app.activate_powerup("peace_shuffle") is True
